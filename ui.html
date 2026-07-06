@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  :root {
+    --bg: var(--figma-color-bg, #fff);
+    --bg2: var(--figma-color-bg-secondary, #f5f5f5);
+    --border: var(--figma-color-border, #e6e6e6);
+    --text: var(--figma-color-text, #1a1a1a);
+    --muted: var(--figma-color-text-secondary, #7a7a7a);
+    --brand: var(--figma-color-bg-brand, #0a7cff);
+    --brand-text: var(--figma-color-text-onbrand, #fff);
+    --good: #16a34a;
+    --bad: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; font: 11px/1.4 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--text); background: var(--bg);
+  }
+  .wrap { display: flex; flex-direction: column; height: 100vh; }
+  header {
+    display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  header b { font-weight: 600; }
+  main { flex: 1; overflow: auto; padding: 12px; display: grid; gap: 12px; align-content: start; }
+
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .field { display: grid; gap: 4px; }
+  .field > span { color: var(--muted); display: flex; justify-content: space-between; }
+  .field b { color: var(--text); font-weight: 600; }
+  select, input[type=range] { width: 100%; }
+  select {
+    appearance: none; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: inherit;
+  }
+  input[type=range] { accent-color: var(--brand); }
+
+  .state { text-align: center; color: var(--muted); padding: 28px 12px; border: 1px dashed var(--border); border-radius: 8px; }
+  .state b { color: var(--text); display: block; margin-bottom: 4px; font-size: 12px; }
+
+  .summary { font-size: 11px; color: var(--muted); }
+  .summary b { color: var(--good); }
+  .list { display: grid; gap: 6px; }
+  .row { display: grid; grid-template-columns: 32px 1fr auto auto; gap: 8px; align-items: center;
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+  .thumb { width: 32px; height: 32px; border-radius: 4px; object-fit: cover; background: var(--border); }
+  .meta { min-width: 0; display: grid; gap: 1px; }
+  .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sizes { color: var(--muted); }
+  .delta { font-weight: 700; }
+  .delta.save { color: var(--good); } .delta.grow { color: var(--bad); }
+
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid transparent; padding: 6px 10px; }
+  .primary { background: var(--brand); color: var(--brand-text); font-weight: 600; }
+  .ghost { background: transparent; color: var(--text); border-color: var(--border); }
+  .ghost:hover { background: var(--bg2); }
+  button:disabled { opacity: .5; cursor: default; }
+  .bar { display: flex; gap: 6px; }
+  .bar .primary { flex: 1; }
+
+  footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px;
+    border-top: 1px solid var(--border); color: var(--muted); }
+  a { color: var(--brand); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <span>Cleanor <b>Image Optimizer</b></span>
+    </header>
+    <main>
+      <div class="controls">
+        <label class="field">
+          <span>Convert to</span>
+          <select id="format">
+            <option value="image/webp">WebP (smallest)</option>
+            <option value="image/jpeg">JPEG</option>
+            <option value="image/png">PNG (lossless)</option>
+          </select>
+        </label>
+        <label class="field" id="qualityField">
+          <span>Quality <b id="qval">80</b></span>
+          <input id="quality" type="range" min="40" max="100" step="1" value="80" />
+        </label>
+      </div>
+
+      <div id="empty" class="state" hidden>
+        <b>Select layers to optimize</b>
+        Pick one or more frames or images in the canvas.
+      </div>
+      <div id="loading" class="state" hidden>Reading selection…</div>
+
+      <div id="results" hidden>
+        <div class="bar" style="justify-content: space-between; margin-bottom: 8px;">
+          <span id="summary" class="summary"></span>
+        </div>
+        <div id="list" class="list"></div>
+      </div>
+
+      <div class="bar" id="actions" hidden>
+        <button id="downloadAll" class="primary" type="button">Download all</button>
+        <button id="rescan" class="ghost" type="button">Rescan</button>
+      </div>
+    </main>
+    <footer>
+      <span>🔒 Processed locally in Figma</span>
+      <a href="https://cleanor.app/tools" target="_blank">cleanor.app →</a>
+    </footer>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const EXT = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png' };
+  let items = []; // {name, origSize, srcBlob, blob?, outName?, outUrl?, thumbUrl?}
+
+  function fmtBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+  function baseName(name) { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(0, i) : name; }
+  function canvasToBlob(c, type, q) {
+    return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('encode')), type, q));
+  }
+
+  async function encodeOne(srcBlob) {
+    const type = $('format').value;
+    const q = Number($('quality').value) / 100;
+    const bmp = await createImageBitmap(srcBlob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bmp.width; canvas.height = bmp.height;
+    const ctx = canvas.getContext('2d');
+    if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bmp.width, bmp.height); }
+    ctx.drawImage(bmp, 0, 0);
+    bmp.close && bmp.close();
+    return canvasToBlob(canvas, type, type === 'image/png' ? undefined : q);
+  }
+
+  async function processAll() {
+    if (!items.length) return;
+    const type = $('format').value;
+    for (const it of items) {
+      if (it.outUrl) URL.revokeObjectURL(it.outUrl);
+      it.blob = undefined; it.outUrl = undefined; it.error = undefined;
+      try {
+        const b = await encodeOne(it.srcBlob);
+        it.blob = b; it.outName = baseName(it.name) + '.' + EXT[type]; it.outUrl = URL.createObjectURL(b);
+      } catch (e) { it.error = 'Could not read'; }
+    }
+    render();
+  }
+
+  function render() {
+    const has = items.length > 0;
+    $('results').hidden = !has;
+    $('actions').hidden = !has;
+    $('list').textContent = '';
+    let tin = 0, tout = 0;
+    for (const it of items) {
+      const row = document.createElement('div'); row.className = 'row';
+      const img = document.createElement('img'); img.className = 'thumb';
+      if (!it.thumbUrl) it.thumbUrl = URL.createObjectURL(it.srcBlob);
+      img.src = it.thumbUrl;
+      const meta = document.createElement('div'); meta.className = 'meta';
+      const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = it.outName || it.name;
+      const sz = document.createElement('span'); sz.className = 'sizes';
+      const delta = document.createElement('span'); delta.className = 'delta';
+      const btn = document.createElement('button'); btn.className = 'ghost'; btn.textContent = 'Save';
+      if (it.error) { sz.textContent = it.error; delta.textContent = '—'; btn.disabled = true; }
+      else if (it.blob) {
+        tin += it.origSize; tout += it.blob.size;
+        sz.textContent = fmtBytes(it.origSize) + ' → ' + fmtBytes(it.blob.size);
+        const pct = Math.round((1 - it.blob.size / it.origSize) * 100);
+        delta.textContent = (pct >= 0 ? '−' : '+') + Math.abs(pct) + '%';
+        delta.classList.add(pct >= 0 ? 'save' : 'grow');
+        btn.onclick = () => saveOne(it);
+      } else { sz.textContent = 'working…'; btn.disabled = true; }
+      meta.appendChild(nm); meta.appendChild(sz);
+      row.appendChild(img); row.appendChild(meta); row.appendChild(delta); row.appendChild(btn);
+      $('list').appendChild(row);
+    }
+    if (tin > 0) {
+      const pct = Math.round((1 - tout / tin) * 100);
+      $('summary').innerHTML = items.length + ' image' + (items.length > 1 ? 's' : '') +
+        ' · <b>' + Math.abs(pct) + '% ' + (pct >= 0 ? 'saved' : 'larger') + '</b> (' + fmtBytes(tin) + ' → ' + fmtBytes(tout) + ')';
+    } else $('summary').textContent = items.length + ' image' + (items.length > 1 ? 's' : '');
+    $('downloadAll').disabled = !items.some((it) => it.blob);
+  }
+
+  function saveOne(it) {
+    if (!it.outUrl) return;
+    const a = document.createElement('a'); a.href = it.outUrl; a.download = it.outName; a.click();
+  }
+  async function saveAll() {
+    for (const it of items) { if (it.blob) { saveOne(it); await new Promise((r) => setTimeout(r, 200)); } }
+  }
+
+  function setState(which) {
+    $('empty').hidden = which !== 'empty';
+    $('loading').hidden = which !== 'loading';
+    if (which !== 'results') { $('results').hidden = true; $('actions').hidden = true; }
+  }
+
+  // controls
+  $('quality').addEventListener('input', () => { $('qval').textContent = $('quality').value; clearTimeout(window._t); window._t = setTimeout(processAll, 120); });
+  $('format').addEventListener('change', () => { $('qualityField').style.display = $('format').value === 'image/png' ? 'none' : ''; processAll(); });
+  $('downloadAll').addEventListener('click', saveAll);
+  $('rescan').addEventListener('click', () => parent.postMessage({ pluginMessage: { type: 'rescan' } }, '*'));
+
+  // messages from the plugin sandbox
+  window.onmessage = (e) => {
+    const msg = e.data.pluginMessage;
+    if (!msg) return;
+    if (msg.type === 'empty') { items = []; setState('empty'); }
+    else if (msg.type === 'loading') { setState('loading'); }
+    else if (msg.type === 'images') {
+      for (const it of items) { if (it.outUrl) URL.revokeObjectURL(it.outUrl); if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl); }
+      items = msg.items.map((x) => {
+        const blob = new Blob([x.bytes], { type: 'image/png' });
+        return { name: x.name, origSize: blob.size, srcBlob: blob };
+      });
+      if (!items.length) { setState('empty'); } else { setState('results'); processAll(); }
+    }
+  };
+</script>
+</body>
+</html>
