@@ -1,9 +1,11 @@
 {
   "name": "Cleanor Image Optimizer",
+  "id": "1655873835526075014",
   "api": "1.0.0",
   "main": "code.js",
   "ui": "ui.html",
   "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
   "networkAccess": {
     "allowedDomains": ["none"],
     "reasoning": "The plugin processes exported images locally in the UI iframe (Canvas API). It makes no network requests."
